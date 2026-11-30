@@ -75,10 +75,12 @@
   </div>
   <input type="range" id="slider" min="0" max="10" step="1" value="10" aria-label="연도">
   <div class="ticks" id="ticks"></div>
+  <div class="legend" id="legend"></div>
   <div class="btns">
     <button id="btnPlay" class="primary">▶ 10년 재생</button>
     <button id="btnBird">🗺️ 전체 보기</button>
     <button id="btnStart">📍 쪽문 GS25</button>
+    <button id="btnStatsM" class="mOnly">📊 통계</button>
     <button id="btnLabels" class="on">이름표</button>
     <span id="yearNote"></span>
   </div>
@@ -156,7 +158,9 @@
 <div id="loading"><b>어궁동 10년 지도</b><small>어궁동 가게 역사</small><span id="loadStep">데이터 불러오는 중…</span></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>window.THREE || document.write('<script src="vendor/three.min.js"><\/script>');</script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>(window.THREE && THREE.OrbitControls) || document.write('<script src="vendor/OrbitControls.js"><\/script>');</script>
 <script src="signs.js" onerror="this.remove()"></script>
 <script src="streetdetails.js" onerror="this.remove()"></script>
 <script src="app.js"></script>

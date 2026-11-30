@@ -99,6 +99,17 @@ input[type=range] { width: 100%; accent-color: #e0b400; margin: 8px 0 0; }
 .btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 #yearNote { font-size: 11px; color: var(--mute); margin-left: auto; }
 
+/* 건물 색 범례 (타임라인 아래) */
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--mute); font-weight: 600; margin-top: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; border: 1px solid rgba(22,22,26,.4); }
+/* 높이 볼 때 동네 이름 (어은동·궁동·KAIST·충남대) */
+.area { position: absolute; left: 0; top: 0; will-change: transform; white-space: nowrap; font-family: var(--display); font-size: 22px; color: var(--ink);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff, 0 0 10px #fff; text-align: center; line-height: 1.1; pointer-events: none; }
+.area small { display: block; font-family: var(--body); font-size: 11px; font-weight: 700; color: var(--mute); }
+.area.main { font-size: 30px; }
+.mOnly { display: none; }
+
 /* 라벨: 위치는 transform으로만 움직임 */
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .lbl, .pin, .lm, .dest { position: absolute; left: 0; top: 0; will-change: transform; white-space: nowrap; }
@@ -217,4 +228,37 @@ body.m-survival #infoBtn { bottom: 14px; }
   #infoBtn { top: 16px; bottom: auto !important; right: 8px; min-height: 34px; }
   #credit { top: 56px; bottom: auto; right: 10px; }
   button { min-height: 40px; }
+
+  /* ---- 휴대폰 세로: 한 번에 하나만 ---- */
+  .mOnly { display: inline-flex; align-items: center; }
+  #title { display: none; }
+  #btnLabels { display: none; }
+  #timeline .btns { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 5px; }
+  #timeline .btns button { padding: 6px 4px; font-size: 12.5px; justify-content: center; }
+  #colorSeg button { min-height: 32px; }
+  /* 통계는 버튼으로 여는 아래쪽 시트 */
+  #stats.folded { display: none; }
+  #stats { top: auto !important; bottom: 0; left: 0; right: 0; width: auto; max-height: 64vh; border-radius: 18px 18px 0 0; border-bottom: 0; z-index: 7;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -3px 0 var(--ink); }
+  #stats .fold { font-size: 22px; }
+  /* 첫 화면: 안내 카드 하나만 */
+  body.intro-open #modeSwitch, body.intro-open #stats, body.intro-open #timeline, body.intro-open #infoBtn,
+  body.intro-open #explore, body.intro-open #hud, body.intro-open #joy, body.intro-open #keycaps { display: none !important; }
+  body.intro-open #labels .lbl:not(.gs) { display: none !important; }
+  #intro { padding: 18px 18px calc(16px + env(safe-area-inset-bottom)); }
+  #intro .appname { font-family: var(--display); font-size: 34px; line-height: 1.05; margin: 2px 0 6px; }
+  #intro .appname span { background: linear-gradient(transparent 62%, var(--sun) 62%); }
+  #intro .lead { margin: 0 0 14px; font-size: 14px; color: var(--mute); line-height: 1.55; }
+  /* 시뮬레이션: 조작 안내는 위쪽 작은 띠로, 기록은 한 줄로 */
+  #keycaps { top: auto; left: auto; right: 10px; bottom: 270px; transform: none; max-width: 230px; padding: 9px 12px; border-radius: 12px; pointer-events: none; }
+  /* 접힌 설정 칸에도 '어디 갈까요?' 바로가기를 한 줄로 */
+  #explore.folded > h3:first-of-type { display: block !important; margin-top: 10px; }
+  #explore.folded > #quickSeg { display: flex !important; }
+  #quickSeg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px 2px; }
+  #quickSeg::-webkit-scrollbar { display: none; }
+  #keycaps .touchOnly { font-size: 13px; }
+  #hud { padding: 8px 14px; grid-template-columns: auto 1fr; align-items: center; }
+  #hud .sub { justify-content: end; gap: 12px; }
+  #hud .sub > div:last-child { display: none; }
+  .area { font-size: 18px; } .area.main { font-size: 24px; }
 }

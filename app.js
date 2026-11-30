@@ -22,6 +22,7 @@ try {
 const GF = 3.6, FH = 3.2, YEAR_MS = 365.25 * 864e5;
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const isMobile = Math.min(innerWidth, innerHeight) < 600;
+const isPortrait = () => innerHeight > innerWidth * 1.15;
 if (isTouch) document.body.classList.add('touch');
 const C = hex => new THREE.Color(hex);
 const mix = (a, b, t) => a.clone().lerp(b, t);
@@ -693,7 +694,7 @@ await stage('이름표 붙이는 중…');
 // ---------- 라벨 (DOM). 위치는 transform만 바꾸고, 겹침은 실제 크기로 판정 ----------
 const labelBox = $('labels'), pool = [];
 for (let i = 0; i < 28; i++) { const d = document.createElement('div'); d.className = 'lbl'; d.style.display = 'none'; labelBox.appendChild(d); pool.push(d); }
-const fixedLabels = [];
+const fixedLabels = [], areaLabels = []; // areaLabels: 높이 볼 때만 보이는 동네 이름
 function addFixedLabel(html, x, y, z, cls) {
   const d = document.createElement('div'); d.className = cls; d.innerHTML = html; labelBox.appendChild(d);
   const f = { d, v: new THREE.Vector3(x, y, z) }; fixedLabels.push(f); return f;
@@ -757,6 +758,8 @@ function put(d, v, avoid) { // avoid: 이미 놓인 라벨과 겹치면 숨김 (
 }
 function placeLabels() {
   placed = [];
+  const high = appMode === 'survival' && camera.position.y > 220;
+  areaLabels.forEach(f => { if (high) delete f.d.dataset.hide; else f.d.dataset.hide = '1'; });
   fixedLabels.forEach(f => f.d.dataset.hide ? (f.d.style.display = 'none') : put(f.d, f.v));
   shown.forEach((s, i) => put(pool[i], s.v, true));
   pinShown.forEach(p => put(p.d, p.v, true));
@@ -805,10 +808,15 @@ function flyTo(pos, target, dur = 1400) {
 const START_LOOK = new THREE.Vector3(-4, 2, -6);
 function startCamPos() { return new THREE.Vector3(34, 13, -2); }
 function goStart() { flyTo(startCamPos(), START_LOOK.clone()); scene.fog.near = 150; scene.fog.far = 700; placeSun(START_LOOK, 140); }
-function goBird(target) {
+function birdPose(target) {
+  if (!target && isPortrait()) { const t = new THREE.Vector3(-250, 0, 110); return [new THREE.Vector3(t.x + 720, 980, t.z + 140), t]; }
   const t = target || new THREE.Vector3(-470, 0, 40);
   const dist = target ? 330 : 760;
-  flyTo(new THREE.Vector3(t.x + dist * 0.25, dist * 0.75, t.z + dist * 0.75), t);
+  return [new THREE.Vector3(t.x + dist * 0.25, dist * 0.75, t.z + dist * 0.75), t];
+}
+function goBird(target) {
+  const [p, t] = birdPose(target);
+  flyTo(p, t);
   scene.fog.near = 900; scene.fog.far = 3200; placeSun(t, target ? 260 : 600);
 }
 $('btnBird').onclick = () => goBird();
@@ -823,11 +831,16 @@ $('titleChip').onclick = () => $('title').classList.remove('chip');
 const slider = $('slider');
 slider.min = 0; slider.max = LAST; slider.value = snapIdx;
 $('ticks').innerHTML = SNAP.map((d, i) => `<span>${i === LAST ? fmtSnap(i).slice(2) : "'" + d.slice(2, 4)}</span>`).join('');
-function setColorMode(m) { colorMode = m; if (m === 'change') catFocus = null; else focus = null; document.querySelectorAll('#colorSeg button').forEach(b => b.classList.toggle('on', b.dataset.color === m)); }
+function setColorMode(m) { colorMode = m; if (m === 'change') catFocus = null; else focus = null; document.querySelectorAll('#colorSeg button').forEach(b => b.classList.toggle('on', b.dataset.color === m)); updateLegend(); }
+function updateLegend() {
+  $('legend').innerHTML = colorMode === 'change'
+    ? `<span><i style="background:${NEW_COL.getStyle()}"></i>그해 문 연 가게</span><span><i style="background:${CLOSED_COL.getStyle()}"></i>그해 문 닫은 가게</span><span>건물을 누르면 그 자리의 역사</span>`
+    : '<span>건물 색 = 업종 (📊 통계에서 업종별로 보기)</span><span>건물을 누르면 그 자리의 역사</span>';
+}
 document.querySelectorAll('#colorSeg button').forEach(b => b.onclick = () => { setColorMode(b.dataset.color); update(); });
 slider.oninput = () => { snapIdx = +slider.value; userTook(); update(); };
 let playing = null, autoPlaying = false;
-function stopPlay() { clearInterval(playing); playing = null; autoPlaying = false; $('btnPlay').textContent = '▶ 10년 재생'; $('btnPlay').classList.remove('on'); }
+function stopPlay() { clearInterval(playing); playing = null; autoPlaying = false; $('btnPlay').textContent = isMobile ? '▶ 재생' : '▶ 10년 재생'; $('btnPlay').classList.remove('on'); }
 function play(auto) {
   if (playing) stopPlay();
   autoPlaying = !!auto; setColorMode('change'); focus = null;
@@ -847,7 +860,9 @@ document.querySelectorAll('#areaSeg button').forEach(btn => btn.onclick = () => 
   document.querySelectorAll('#areaSeg button').forEach(b => b.classList.toggle('on', b === btn));
   update(); userTook(); // 카메라는 움직이지 않음 (이동은 '전체 보기'·'쪽문 GS25' 버튼이나 직접 조작으로)
 });
-$('statsFold').onclick = () => { $('stats').classList.toggle('folded'); $('statsFold').textContent = $('stats').classList.contains('folded') ? '+' : '–'; };
+$('statsFold').onclick = () => { $('stats').classList.toggle('folded'); $('statsFold').textContent = $('stats').classList.contains('folded') ? '+' : isMobile ? '×' : '–'; };
+$('btnStatsM').onclick = () => $('statsFold').click();
+if (isMobile) { $('btnBird').textContent = '🗺 전체'; $('btnStart').textContent = '📍 쪽문'; $('btnPlay').textContent = '▶ 재생'; }
 if (isMobile) { $('stats').classList.add('folded'); $('statsFold').textContent = '+'; }
 $('exploreFold').onclick = () => { $('explore').classList.toggle('folded'); $('exploreFold').textContent = $('explore').classList.contains('folded') ? '+' : '–'; };
 if (isMobile) { $('explore').classList.add('folded'); $('exploreFold').textContent = '+'; }
@@ -1279,6 +1294,11 @@ const landmarks = [];
   const cnu = campuses.find(c => c.name === '충남대학교');
   if (cnu) { let best = cnu.pts[0]; cnu.pts.forEach(p => { if (Math.hypot(p[0] + 800, p[1] - 40) < Math.hypot(best[0] + 800, best[1] - 40)) best = p; }); landmarks.push({ name: '🎓 충남대학교', xz: best, y: 14 }); }
   landmarks.forEach(l => { const f = addFixedLabel(l.name, l.xz[0], l.y || 4, l.xz[1], 'lm'); f.d.dataset.hide = '1'; l.f = f; });
+  // 전체 보기에서 어디가 어딘지: 상권 두 곳 + 양쪽 학교 + 한빛아파트
+  const areaDefs = [['어은동<small>어은동 상권</small>', -120, 140, 'main'], ['궁동<small>궁동 상권</small>', -760, 175, 'main'],
+    ['KAIST<small>쪽문 쪽</small>', -40, -175, ''], ['충남대', -1000, -10, '']];
+  if (hanbit) { const c = hanbit.pts.reduce((a, p) => [a[0] + p[0] / hanbit.pts.length, a[1] + p[1] / hanbit.pts.length], [0, 0]); areaDefs.push(['한빛아파트', c[0], c[1], '']); }
+  areaDefs.forEach(([h, x, z, cls]) => { const f = addFixedLabel(h, x, cls ? 25 : 35, z, 'area ' + cls); f.d.dataset.hide = '1'; areaLabels.push(f); });
 }
 let pinShown = [];
 function refreshPins() {
@@ -1395,7 +1415,7 @@ function setMode(m) {
     buildViewModel(veh);
     if (rings) drawRings();
     showHint();
-    if (!keycapsShown) { keycapsShown = true; $('keycaps').hidden = false; }
+    if (!keycapsShown) { keycapsShown = true; $('keycaps').hidden = false; if (isMobile) setTimeout(() => { $('keycaps').hidden = true; }, 6000); }
   } else {
     controls.enabled = true; clearRoute(); auto = null; setOverview(false);
     camera.rotation.z = 0; camera.position.copy(startCamPos()); controls.target.copy(START_LOOK); camera.fov = 55; camera.updateProjectionMatrix(); controls.update();
@@ -1419,22 +1439,36 @@ $('credit').innerHTML = `<b>어궁동 10년 지도</b> · 어궁동 가게 역�
 if (isSample) { $('dataTag').textContent = '더미 데이터 · 실제 데이터 반영 전'; $('dataTag').classList.add('sample'); }
 
 // 처음 안내: 무엇을 할 수 있는지 두 갈래로
-$('intro').innerHTML = `<p class="kicker">📍 KAIST 쪽문 GS25에서 출발</p>
+$('intro').innerHTML = isMobile ? `<p class="kicker">충남대 ↔ KAIST 사이 대학가</p>
+  <h2 class="appname"><span>어궁동 10년 지도</span></h2>
+  <p class="lead">어은동·궁동 가게 1,476곳이 지난 10년 동안 언제 생기고 사라졌는지 3D 지도로 봐요.</p>
+  <div class="choices">
+    <button class="choice main" id="introSurv"><b>🗺 10년 변화 보기</b><span>2016년부터 지금까지 가게가 생기고 사라지는 모습을 재생해요</span></button>
+    <button class="choice sub" id="introExp"><b>🎒 새내기 시뮬레이션</b><span>쪽문 GS25에서 출발해 걷거나 킥보드로 동네를 돌아다녀요</span></button>
+  </div>
+  <p class="foot">위쪽 버튼으로 언제든 바꿀 수 있어요</p>` : `<p class="kicker">📍 KAIST 쪽문 GS25에서 출발</p>
   <h2>충남대와 KAIST 사이,<br>어궁동(어은동·궁동)을 3D로 옮겼어요</h2>
   <div class="choices">
     <button class="choice main" id="introSurv"><b>🗺 10년 변화 보기</b><span>지금 재생 중이에요. 초록은 그해 문 연 가게, 빨강은 문 닫은 가게예요</span></button>
     <button class="choice sub" id="introExp"><b>🎒 새내기 시뮬레이션</b><span>걷거나 자전거·킥보드로 동네를 돌아다니며 거리와 시간을 익혀요</span></button>
   </div>
   <p class="foot">위쪽 버튼으로 언제든 바꿀 수 있어요</p>`;
+// 안내 카드가 떠 있는 동안 (휴대폰에선) 다른 패널을 숨김
+new MutationObserver(() => document.body.classList.toggle('intro-open', !$('intro').hidden)).observe($('intro'), { attributes: true, attributeFilter: ['hidden'] });
 $('intro').hidden = false;
-$('introSurv').onclick = () => { $('intro').hidden = true; collapseTitle(); };
+document.body.classList.add('intro-open');
+$('introSurv').onclick = () => { $('intro').hidden = true; collapseTitle(); if (isMobile) play(false); };
 $('introExp').onclick = () => { $('intro').hidden = true; setMode('explore'); };
 
 // ---------- 시작 ----------
 setVeh('walk');
+updateLegend();
 update();
 $('loading').remove();
-if (!SHOT) { // 첫 10초: 동네 전체를 천천히 돌면서 10년을 한 번 재생
+if (!SHOT && isMobile) { // 휴대폰: 돌리지 않고 동네 전체를 세로로 보여 줌. 재생은 '10년 변화 보기'를 누르면
+  const [p, t] = birdPose(); camera.position.copy(p); controls.target.copy(t);
+  scene.fog.near = 900; scene.fog.far = 3200; placeSun(t, 600);
+} else if (!SHOT) { // 첫 10초: 동네 전체를 천천히 돌면서 10년을 한 번 재생
   camera.position.set(-280, 560, 640); controls.target.set(-470, 0, 40);
   scene.fog.near = 900; scene.fog.far = 3200; placeSun(controls.target, 600);
   controls.autoRotate = !reduceMotion; controls.autoRotateSpeed = 0.4;
