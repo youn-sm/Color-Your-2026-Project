@@ -750,7 +750,9 @@ function updateStats() {
   const cnt = {}; act.forEach(s => cnt[s.cat] = (cnt[s.cat] || 0) + 1);
   const keys = usedCats.slice().sort((a, c) => (cnt[c] || 0) - (cnt[a] || 0));
   $('mix').innerHTML = keys.filter(k => cnt[k]).map(k => `<i style="width:${cnt[k] / act.length * 100}%;background:${catCol(k).getStyle()}" title="${catName(k)} ${cnt[k]}곳"></i>`).join('');
-  $('catList').innerHTML = keys.map(k => `<button data-cat="${k}" class="${catFocus === k ? 'on' : ''}"><s style="background:${catCol(k).getStyle()}"></s>${catName(k)}<em>${cnt[k] || 0}</em></button>`).join('');
+  const cl = $('catList'), kk = keys.join();
+  if (cl._keys === kk) cl.querySelectorAll('button').forEach(b => { b.classList.toggle('on', catFocus === b.dataset.cat); const em = b.querySelector('em'), v = String(cnt[b.dataset.cat] || 0); if (em.textContent !== v) em.textContent = v; });
+  else { cl.innerHTML = keys.map(k => `<button data-cat="${k}" class="${catFocus === k ? 'on' : ''}"><s style="background:${catCol(k).getStyle()}"></s>${catName(k)}<em>${cnt[k] || 0}</em></button>`).join(''); cl._keys = kk; }
   $('catList').classList.toggle('focusing', !!catFocus);
   // 업종별 3년 생존율: 2010년 이후 문 열고 그 시점까지 3년이 지난 가게 중 3년 넘게 영업한 비율 (data/findings.md와 같은 기준)
   const T3 = 3 * YEAR_MS, FROM = Date.parse('2010-01-01'), sv = {};
@@ -773,15 +775,15 @@ function updateStats() {
   $('yearNote').textContent = snapIdx === LAST ? `${SNAP[LAST].replace(/-/g, '.')} 기준 · 인허가 자료` : '그해 12월 31일 기준 · 인허가 자료';
 }
 $('qAnsBtn').onclick = () => { $('qAns').hidden = false; $('qAnsBtn').hidden = true; };
-function update() { updateColors(); updateStats(); refreshLabels(true); refreshSigns(true); if (placeB) showPlace(placeB); }
+function update() { updateColors(); updateStats(); refreshLabels(true); refreshSigns(true); if (placeB) showPlace(placeB, false); }
 
 await stage('이름표 붙이는 중…');
 // ---------- 라벨 (DOM). 위치는 transform만 바꾸고, 겹침은 실제 크기로 판정 ----------
 const labelBox = $('labels'), pool = [];
-for (let i = 0; i < 28; i++) { const d = document.createElement('div'); d.className = 'lbl tap'; d.style.display = 'none'; labelBox.appendChild(d); pool.push(d); d.onclick = () => openShopLabel(d); }
+for (let i = 0; i < 28; i++) { const d = document.createElement('div'); d.className = 'lbl tap'; d.style.display = 'none'; labelBox.appendChild(d); pool.push(d); d.onpointerdown = () => { d._snap = [d._b, d._top]; }; d.onclick = () => { if (!dragMoved()) openShopLabel(d); }; }
 // 떠 있는 가게 이름표를 누르면 그 자리의 역사 (시뮬레이션에서는 길 안내 카드에 펼쳐서)
 function openShopLabel(d) {
-  const b = d._b, top = d._top; if (!b) return;
+  const [b, top] = d._snap || [d._b, d._top]; d._snap = null; if (!b) return;
   $('intro').hidden = true;
   if (appMode === 'survival') return showPlace(b);
   routeTo(entranceOf(top), `${star(top)}${top.name} <small>(${catName(top.cat)})</small>`, b, true);
@@ -811,8 +813,8 @@ function refreshLabels(force) {
       if (!b.now || b.campus) continue;
       const top = b.now.g.top || b.now.u.top; if (!top) continue;
       const d = Math.hypot(b.c[0] - ref.x, b.c[1] - ref.z); if (d > R) continue;
-      if (appMode === 'survival' && colorMode === 'change' && !(focus ? b.change === focus : b.change) && d > near) continue;
-      if (catFocus && top.cat !== catFocus) continue;
+      if (b !== placeB && appMode === 'survival' && colorMode === 'change' && !(focus ? b.change === focus : b.change) && d > near) continue;
+      if (b !== placeB && catFocus && top.cat !== catFocus) continue;
       if (fp) { const e = entranceOf(top); if (!inSight(e[0], e[1], 2)) continue; }
       // 우선순위: 선택한 건물, 10년 지킴이, 그해 변화, 가까운 순
       const pri = (b === placeB ? -1e4 : 0) + (top.keeper ? -500 : 0) + (b.change ? -200 : 0) + d;
@@ -834,7 +836,7 @@ function refreshLabels(force) {
     });
   }
   pool.forEach((d, i) => { if (i >= shown.length) d.style.display = 'none'; });
-  if (appMode === 'explore') refreshPins();
+  refreshPins();
 }
 const v3 = new THREE.Vector3();
 let placed = [];
@@ -867,21 +869,24 @@ function entranceOf(s) {
 }
 // ---------- 이 자리의 역사 (통계 패널의 두 번째 탭) ----------
 let placeB = null;
-function setTab(tab) {
+function setTab(tab, unfold = true) {
   $('tabStats').classList.toggle('on', tab === 'stats'); $('tabPlace').classList.toggle('on', tab === 'place');
   $('paneStats').hidden = tab !== 'stats'; $('panePlace').hidden = tab !== 'place';
-  if ($('stats').classList.contains('folded')) $('statsFold').click();
+  if (unfold && $('stats').classList.contains('folded')) $('statsFold').click();
 }
 $('tabStats').onclick = () => setTab('stats');
 $('tabPlace').onclick = () => setTab('place');
-function showPlace(b) {
+function showPlace(b, open = true) { // open=false: 연도·필터가 바뀌어 내용만 다시 그림
+  if (!b.shops.length) { // 가게가 없던 건물(캠퍼스·아파트 등): 선택 해제
+    placeB = null; $('tabPlace').disabled = true; if (open || !$('panePlace').hidden) setTab('stats', open); refreshLabels(true); return;
+  }
   placeB = b;
-  if (!b.shops.length) { $('tabPlace').disabled = true; setTab('stats'); return; }
   const t = SNAP_T[snapIdx];
-  const title = b.now && (b.now.g.top || b.now.u.top);
+  // 제목: 지역 필터와 상관없이 그 시점 이 자리에서 영업 중인 가게 (목록과 같은 기준)
+  const title = (b.now && (b.now.g.top || b.now.u.top)) || b.shops.find(s => activeAt(s, t));
   $('placeList').innerHTML = `<h2 style="margin-bottom:6px">${title ? star(title) + title.name : '빈 자리'}</h2><p class="small" style="margin:0 0 6px">이 자리를 거쳐 간 가게 ${b.shops.length}곳</p>` + placeHtml(b, t);
-  $('tabPlace').disabled = false; setTab('place');
-  refreshLabels(true);
+  $('tabPlace').disabled = false;
+  if (open) { setTab('place'); refreshLabels(true); }
 }
 // 그 자리를 거쳐 간 가게 목록 (t가 있으면 그 시점 영업 중 표시)
 function placeHtml(b, t) {
@@ -917,8 +922,8 @@ function goBird(target) {
   flyTo(p, t);
   scene.fog.near = 900; scene.fog.far = 3200; placeSun(t, target ? 260 : 600);
 }
-$('btnBird').onclick = () => goBird();
-$('btnStart').onclick = goStart;
+$('btnBird').onclick = () => { controls.autoRotate = false; $('intro').hidden = true; goBird(); };
+$('btnStart').onclick = () => { controls.autoRotate = false; $('intro').hidden = true; goStart(); };
 // 사용자가 직접 조작하면 자동 회전·자동 재생을 멈추고 제목을 칩으로 접음
 function userTook() { $('intro').hidden = true; controls.autoRotate = false; if (playing && autoPlaying) stopPlay(); collapseTitle(); }
 controls.addEventListener('start', () => { fly = null; userTook(); });
@@ -936,7 +941,7 @@ function updateLegend() {
     : '<span>건물 색 = 업종 (📊 통계에서 업종별로 보기)</span><span>건물을 누르면 그 자리의 역사</span>';
 }
 document.querySelectorAll('#colorSeg button').forEach(b => b.onclick = () => { setColorMode(b.dataset.color); update(); });
-slider.oninput = () => { snapIdx = +slider.value; userTook(); update(); };
+slider.oninput = () => { if (playing) stopPlay(); snapIdx = +slider.value; userTook(); update(); };
 let playing = null, autoPlaying = false;
 function stopPlay() { clearInterval(playing); playing = null; autoPlaying = false; $('btnPlay').textContent = isMobile ? '▶ 재생' : '▶ 10년 재생'; $('btnPlay').classList.remove('on'); }
 function play(auto) {
@@ -1190,16 +1195,18 @@ function updateHud() {
 // 입력: 키보드. e.code로 받아서 한글 입력 상태에서도 WASD가 동작
 const KEY = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r',
   KeyQ: 'l', KeyE: 'r', ShiftLeft: 'run', ShiftRight: 'run' };
-const keys = new Set();
+const keys = new Set(), codes = new Set();
+const syncKeys = () => { keys.clear(); codes.forEach(c => keys.add(KEY[c])); };
 let fwdSince = 0, joyFullSince = 0;
 addEventListener('keydown', e => {
   if (appMode !== 'explore' || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return; // Cmd+A 같은 단축키 (Mac은 Cmd를 누른 채 뗀 키의 keyup이 안 옴)
   const k = KEY[e.code]; if (!k) return;
   if (k === 'f' && !keys.has('f')) fwdSince = performance.now();
-  keys.add(k); auto = null; e.preventDefault();
+  codes.add(e.code); syncKeys(); auto = null; e.preventDefault();
 });
-addEventListener('keyup', e => { const k = KEY[e.code]; if (k) keys.delete(k); });
-addEventListener('blur', () => keys.clear());
+addEventListener('keyup', e => { if (e.key === 'Meta') { codes.clear(); syncKeys(); return; } if (KEY[e.code]) { codes.delete(e.code); syncKeys(); } });
+addEventListener('blur', () => { codes.clear(); syncKeys(); });
 // 입력: 조이스틱 (터치)
 const joy = { x: 0, y: 0, id: null };
 {
@@ -1216,9 +1223,15 @@ const joy = { x: 0, y: 0, id: null };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 }
 // 입력: 드래그로 둘러보기, 짧게 누르면 선택
-let drag = null;
-renderer.domElement.addEventListener('pointerdown', e => { $('intro').hidden = true; drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: e.pointerId }; });
+let drag = null, lastDragMoved = false;
+const dragMoved = () => lastDragMoved; // 방금 끝난 누름이 드래그였는지 (이름표 click이 pointerup 뒤에 옴)
+const startDrag = e => { if (e.pointerType === 'mouse' && e.button !== 0) return; $('intro').hidden = true; lastDragMoved = false; drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, id: e.pointerId }; };
+renderer.domElement.addEventListener('pointerdown', startDrag);
+labelBox.addEventListener('pointerdown', e => { if (e.target.closest('.lbl.tap, .pin')) startDrag(e); });
+renderer.domElement.addEventListener('contextmenu', e => { if (appMode === 'explore') e.preventDefault(); });
+addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) drag = null; });
 addEventListener('pointermove', e => {
+  if (drag && e.pointerType === 'mouse' && !e.buttons) { drag = null; return; }
   if (!drag || e.pointerId !== drag.id || appMode !== 'explore') return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   const sg = e.pointerType === 'touch' ? -1 : 1; // 손가락은 화면을 잡아 끄는 느낌으로 (마우스와 반대)
@@ -1228,7 +1241,7 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', e => {
   if (!drag || e.pointerId !== drag.id) return;
-  const click = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6; drag = null;
+  const click = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6; drag = null; lastDragMoved = !click;
   if (click && e.target === renderer.domElement) pick(e.clientX, e.clientY);
 });
 
@@ -1253,10 +1266,12 @@ function pick(cx, cy) {
 let route = null, routePath = null, destLabel = null;
 const ROUTE_COL = '#1a6dff';
 function clearRoute() {
-  if (route) { scene.remove(route.group); route.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); route = null; }
+  if (auto && auto.end === 'route') { auto = null; player.v = 0; }
+  if (route) { scene.remove(route.group); route.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); route = null; }
   routePath = null; $('routeBox').hidden = true; if (!overview) $('btnTop').textContent = '🗺 한눈에 보기'; document.body.classList.remove('route-open'); if (destLabel) destLabel.d.dataset.hide = '1';
 }
 function routeTo(target, name, place, openHist) {
+  if (blocked(target[0], target[1])) { const sp = snapToRoad(target); if (sp) target = sp.q; } // 건물 안 좌표로 걸어 들어가 갇히지 않게
   const plan = planRoute([player.x, player.z], [target[0], target[1]]);
   if (!plan) return;
   const { pts, len } = plan;
@@ -1275,7 +1290,7 @@ function routeTo(target, name, place, openHist) {
   pin.add(new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8).translate(0, 3.3, 0), new THREE.MeshLambertMaterial({ color: ROUTE_COL })));
   pin.position.set(target[0], 0, target[1]); group.add(pin);
   scene.add(group);
-  route = { group, dashes, tool, n, phase: 0, dest: target, len };
+  route = { group, dashes, tool, n, phase: 0, dest: target, len, name, place };
   if (!overview) $('btnTop').textContent = '🗺 경로 한눈에';
   placeDashes(0);
   routePath = pts;
@@ -1309,13 +1324,17 @@ function placeDashes(dt) {
   route.dashes.instanceMatrix.needsUpdate = true;
 }
 $('routeClose').onclick = clearRoute;
-$('btnGoRoute').onclick = () => { if (routePath) auto = { tool: pathTool(routePath), s: 0, end: 'route' }; };
+$('btnGoRoute').onclick = () => {
+  if (!routePath) return;
+  if (Math.hypot(routePath[0][0] - player.x, routePath[0][1] - player.z) > 2) { const r = route; routeTo(r.dest, r.name, r.place, !!document.querySelector('.rhist[open]')); if (!routePath) return; }
+  auto = { tool: pathTool(routePath), s: 0, end: 'route' };
+};
 
 // 거리 감각: 5·10·15분 도달 범위. 길 위에 가는 색 선으로만 표시 (구간마다 시간대 색)
 const RING = [[5, '#ffc400'], [10, '#ff8a1c'], [15, '#ff4d2e']];
 let ringMesh = null, ringAt = null;
 function drawRings() {
-  if (ringMesh) { scene.remove(ringMesh); ringMesh.geometry.dispose(); ringMesh = null; }
+  if (ringMesh) { scene.remove(ringMesh); ringMesh.geometry.dispose(); ringMesh.material.dispose(); ringMesh = null; }
   $('ringLegend').hidden = !rings;
   if (!rings) return;
   const sp = snapToRoad([player.x, player.z]); if (!sp) return;
@@ -1360,7 +1379,9 @@ const pinList = [];
   const inScope = p => p[0] >= SCOPE.minx && p[0] <= SCOPE.maxx && p[1] >= SCOPE.minz && p[1] <= SCOPE.maxz;
   for (const P of PIN) {
     const mine = [];
-    if (P.shop) shops.filter(s => activeAt(s, t) && P.shop(s) && inScope(s.xz)).forEach(s => mine.push({ k: P.k, icon: P.icon, name: s.name, xz: s.xz }));
+    // 카페 핀에서 회사 사내 카페·마트처럼 인허가만 휴게음식점인 곳은 뺌. 위치는 건물 안 주소점 대신 가게 출입구
+    const odd = s => P.k === 'cafe' && /주식회사|\(주\)|㈜|마트$/.test(s.name);
+    if (P.shop) shops.filter(s => activeAt(s, t) && P.shop(s) && inScope(s.xz) && !odd(s)).forEach(s => mine.push({ k: P.k, icon: P.icon, name: s.name, xz: entranceOf(s) }));
     osm.pois.filter(p => P.osm.includes(p.kind) && inScope(p.xz)).forEach(p => {
       if (!mine.some(m => Math.hypot(m.xz[0] - p.xz[0], m.xz[1] - p.xz[1]) < 12)) mine.push({ k: P.k, icon: P.icon, name: p.name || P.name, xz: p.xz });
     });
@@ -1368,7 +1389,7 @@ const pinList = [];
   }
   pinList.forEach(p => {
     const d = document.createElement('div'); d.className = 'pin'; d.innerHTML = `${p.icon} <small>${p.name}</small>`; d.style.display = 'none';
-    d.onclick = () => routeTo(p.xz, `${p.icon} ${p.name}`);
+    d.onclick = () => { if (appMode === 'explore' && !dragMoved()) routeTo(p.xz, `${p.icon} ${p.name}`); };
     labelBox.appendChild(d); p.d = d; p.v = new THREE.Vector3(p.xz[0], 3.2, p.xz[1]);
   });
   $('pinSeg').innerHTML = PIN.filter(P => pinList.some(p => p.k === P.k)).map(P => `<button data-pin="${P.k}" class="on">${P.icon} ${P.name} ${pinList.filter(p => p.k === P.k).length}</button>`).join('');
@@ -1461,7 +1482,7 @@ function setOverview(on) {
 }
 function setTop(on) { setOverview(on); }
 $('btnTop').onclick = () => setOverview(!overview);
-$('btnAuto').onclick = () => { if (auto && auto.end === 'guide') { auto = null; return; } resetPlayer(); auto = { tool: guide, s: 0, end: 'guide' }; };
+$('btnAuto').onclick = () => { if (auto && auto.end === 'guide') { auto = null; return; } resetPlayer(); const g0 = guide.at(0); player.x = g0.x; player.z = g0.z; auto = { tool: guide, s: 0, end: 'guide' }; };
 $('btnHome').onclick = () => { resetPlayer(); if (rings) drawRings(); };
 $('btnResetHud').onclick = () => { player.dist = 0; player.time = 0; updateHud(); };
 
@@ -1470,7 +1491,7 @@ scene.add(camera);
 const vm = new THREE.Group(); vm.visible = false; vm.scale.setScalar(0.85); camera.add(vm);
 let vmPhase = 0, roll = 0;
 function buildViewModel(kind) {
-  while (vm.children.length) vm.remove(vm.children[0]);
+  while (vm.children.length) { const c = vm.children[0]; vm.remove(c); c.geometry.dispose(); c.material.dispose(); }
   const mat = c => { const m = new THREE.MeshLambertMaterial({ color: c, flatShading: true }); m.depthTest = false; return m; };
   const part = (geo, c, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat(c)); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.renderOrder = 999; vm.add(m); return m; };
   if (kind === 'bike') {
@@ -1519,11 +1540,12 @@ function setMode(m) {
   $('modeName').textContent = $('modeChip').textContent = m === 'survival' ? '10년 변화' : '새내기 시뮬레이션';
   controls.autoRotate = false; if (m === 'explore') collapseTitle();
   stopPlay();
+  player.v = 0; player.running = false; auto = null; codes.clear(); syncKeys(); joy.x = joy.y = 0; joy.id = null; joyFullSince = 0; $('joyKnob').style.transform = '';
+  if (m === 'explore') { catFocus = null; focus = null; placeB = null; $('tabPlace').disabled = true; setTab('stats', false); }
   update(); // 시뮬레이션에서는 '그해 변화' 흐림을 풀고 업종 색으로
   if (m === 'explore') {
     if (snapIdx !== LAST || area !== 'all') { snapIdx = LAST; slider.value = LAST; area = 'all'; document.querySelectorAll('#areaSeg button').forEach(b => b.classList.toggle('on', b.dataset.area === 'all')); update(); }
     controls.enabled = false; fly = null; scene.fog.near = 80; scene.fog.far = 420;
-    placeB = null;
     buildViewModel(veh);
     if (rings) drawRings();
     showHint();
@@ -1538,7 +1560,7 @@ function setMode(m) {
   refreshLabels(true); refreshSigns(true);
   updateHud();
 }
-document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll('#modeSwitch button').forEach(b => b.onclick = () => { if (b.dataset.mode !== appMode) setMode(b.dataset.mode); });
 let hintTimer = null, keycapsShown = false;
 function showHint() { $('hint').classList.remove('dim'); clearTimeout(hintTimer); hintTimer = setTimeout(() => $('hint').classList.add('dim'), 7000); }
 
@@ -1569,7 +1591,7 @@ $('intro').innerHTML = isMobile ? `<p class="kicker">충남대 ↔ KAIST 사이 
 new MutationObserver(() => document.body.classList.toggle('intro-open', !$('intro').hidden)).observe($('intro'), { attributes: true, attributeFilter: ['hidden'] });
 $('intro').hidden = false;
 document.body.classList.add('intro-open');
-$('introSurv').onclick = () => { $('intro').hidden = true; collapseTitle(); if (isMobile) play(false); };
+$('introSurv').onclick = () => { $('intro').hidden = true; collapseTitle(); if (isMobile || !playing) play(false); };
 $('introExp').onclick = () => { $('intro').hidden = true; setMode('explore'); };
 
 // ---------- 시작 ----------
@@ -1599,7 +1621,7 @@ function stepExplore(dt, now) {
     auto.s += v * mul * dt;
     const p = auto.tool.at(auto.s), a = auto.tool.at(auto.s + 6);
     const d = Math.hypot(p.x - player.x, p.z - player.z);
-    player.x = p.x; player.z = p.z; player.dist += d; player.time += d / v; player.v = v; player.running = false;
+    player.x = p.x; player.z = p.z; if (d < v * mul * dt * 2 + 0.5) { player.dist += d; player.time += d / v; } player.v = v; player.running = false;
     const want = Math.atan2(a.x - p.x, a.z - p.z);
     if (Math.hypot(a.x - p.x, a.z - p.z) > 0.5) { let dy = want - player.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); turn = Math.sign(dy); player.yaw += dy * Math.min(1, dt * 3); }
     if (auto.s >= auto.tool.total) { auto = null; player.v = 0; }
