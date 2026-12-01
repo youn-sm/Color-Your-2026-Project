@@ -1449,7 +1449,7 @@ function setVeh(k) {
   veh = k;
   document.querySelectorAll('#vehSeg button').forEach(b => b.classList.toggle('on', b.dataset.veh === k));
   $('vehNote').textContent = VEH[k].note || '';
-  buildViewModel(k);
+  buildViewModel(k); buildAvatar(k);
   if (rings) drawRings();
   if (routePath && !$('routeBox').hidden) document.querySelectorAll('.rt div').forEach((d, i) => d.classList.toggle('cur', Object.keys(VEH)[i] === k));
   updateHud();
@@ -1490,6 +1490,38 @@ $('btnResetHud').onclick = () => { player.dist = 0; player.time = 0; updateHud()
 scene.add(camera);
 const vm = new THREE.Group(); vm.visible = false; vm.scale.setScalar(0.85); camera.add(vm);
 let vmPhase = 0, roll = 0;
+// 3인칭: 뒤쪽 위에서 내 캐릭터를 함께 봄 (휴대폰 세로 화면은 1인칭 시야가 좁아 기본값)
+let thirdP = isMobile, camBoom = 0;
+const avatar = new THREE.Group(); avatar.visible = false; scene.add(avatar);
+const av = {};
+function buildAvatar(kind) {
+  while (avatar.children.length) { const c = avatar.children[0]; avatar.remove(c); c.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+  const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+  const add = (geo, c, x, y, z, parent = avatar) => { const m = new THREE.Mesh(geo, mat(c)); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  const lift = kind === 'bike' ? 0.45 : kind === 'kick' ? 0.12 : 0;
+  const body = new THREE.Group(); body.position.y = lift; avatar.add(body);
+  av.legs = [-1, 1].map(sx => { const g = new THREE.Group(); g.position.set(sx * 0.11, 0.82, 0); body.add(g); add(new THREE.BoxGeometry(0.15, 0.8, 0.17).translate(0, -0.4, 0), '#2d3550', 0, 0, 0, g); return g; });
+  add(new THREE.BoxGeometry(0.44, 0.6, 0.26), '#ffd400', 0, 1.12, 0, body);           // 상의
+  add(new THREE.BoxGeometry(0.34, 0.42, 0.16), '#1a6dff', 0, 1.15, -0.2, body);       // 책가방
+  add(new THREE.SphereGeometry(0.15, 10, 8), '#f1c9a5', 0, 1.6, 0, body);            // 머리
+  add(new THREE.SphereGeometry(0.155, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#2b2118', 0, 1.62, -0.01, body); // 머리카락
+  if (kind === 'bike') {
+    for (const z of [-0.55, 0.55]) add(new THREE.TorusGeometry(0.33, 0.04, 6, 20).rotateY(Math.PI / 2), '#222', 0, 0.33, z);
+    add(new THREE.BoxGeometry(0.05, 0.05, 1.0), '#1a6dff', 0, 0.62, 0);
+    add(new THREE.CylinderGeometry(0.02, 0.02, 0.55, 6).rotateZ(Math.PI / 2), '#2b2d33', 0, 1.05, 0.5);
+  } else if (kind === 'kick') {
+    add(new THREE.BoxGeometry(0.18, 0.05, 0.85), '#2b2d33', 0, 0.1, 0);
+    add(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 6), '#2b2d33', 0, 0.6, 0.42);
+    add(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6).rotateZ(Math.PI / 2), '#2b2d33', 0, 1.1, 0.42);
+    for (const z of [-0.38, 0.42]) add(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 10).rotateZ(Math.PI / 2), '#16161a', 0, 0.09, z);
+  }
+}
+function setView(third) {
+  thirdP = third; camBoom = 0;
+  $('btnView').textContent = third ? '👀 1인칭으로' : '👀 3인칭으로'; $('btnView').classList.toggle('on', third);
+}
+$('btnView').onclick = () => setView(!thirdP);
+setView(thirdP);
 function buildViewModel(kind) {
   while (vm.children.length) { const c = vm.children[0]; vm.remove(c); c.geometry.dispose(); c.material.dispose(); }
   const mat = c => { const m = new THREE.MeshLambertMaterial({ color: c, flatShading: true }); m.depthTest = false; return m; };
@@ -1508,7 +1540,7 @@ function buildViewModel(kind) {
   }
 }
 function updateViewModel(dt, turn) {
-  vm.visible = appMode === 'explore' && !overview && veh !== 'walk';
+  vm.visible = appMode === 'explore' && !overview && !thirdP && veh !== 'walk';
   if (!vm.visible) return;
   vmPhase += dt * Math.abs(player.v) * mul * (veh === 'bike' ? 2.2 : 1.2);
   vm.position.set(0, -0.04 + (reduceMotion ? 0 : Math.sin(vmPhase) * 0.006), -0.15);
@@ -1556,7 +1588,7 @@ function setMode(m) {
     scene.fog.near = 150; scene.fog.far = 700; placeSun(START_LOOK, 140);
   }
   if (ringMesh) ringMesh.visible = m === 'explore';
-  me.visible = !!overview && m === 'explore'; vm.visible = false;
+  me.visible = !!overview && m === 'explore'; vm.visible = false; avatar.visible = false;
   refreshLabels(true); refreshSigns(true);
   updateHud();
 }
@@ -1653,16 +1685,35 @@ function stepExplore(dt, now) {
   if (!$('keycaps').hidden && (player.dist > 1 || auto)) $('keycaps').hidden = true;
   const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw), k = 1 - Math.exp(-dt * 6);
   if (overview) { // 한눈에 보기: 정해 둔 높은 시점에 멈춰 있음. 내 위치는 노란 화살표
+    avatar.visible = false;
     me.position.set(player.x, 0, player.z); me.rotation.y = player.yaw;
     camera.position.copy(overview.pos); camera.lookAt(overview.look); placeSun(overview.look, 400);
   } else {
-    const fov = 60 + 5 * Math.min(1, Math.abs(player.v) / (25 / 3.6)); // 빠를수록 시야를 조금 넓힘
+    // three.js의 fov는 세로 기준이라 세로 화면에서는 가로 시야가 좁아짐: 가로 시야를 일정 이상 확보
+    const sp = Math.min(1, Math.abs(player.v) / (25 / 3.6)), aspect = innerWidth / innerHeight;
+    const hWant = (thirdP ? 70 : 74) + 6 * sp, vNeed = 2 * Math.atan(Math.tan(hWant * Math.PI / 360) / aspect) * 180 / Math.PI;
+    const fov = Math.min(thirdP ? 88 : 95, Math.max(60 + 5 * sp, vNeed)); // 빠를수록 조금 넓힘
     if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * k; camera.updateProjectionMatrix(); }
-    const eye = VEH[veh].eye + (!reduceMotion && Math.abs(player.v) > 0.1 && veh === 'walk' ? Math.sin(player.dist * 4) * 0.03 : 0);
-    camera.position.set(player.x, eye, player.z);
-    look.set(player.x + fx * Math.cos(player.pitch), eye + Math.sin(player.pitch), player.z + fz * Math.cos(player.pitch)); camera.lookAt(look);
-    roll += ((reduceMotion ? 0 : turn * Math.min(1, Math.abs(player.v) / 3) * 0.05) - roll) * k; // 돌 때 살짝 기울기
-    camera.rotateZ(roll);
+    avatar.visible = thirdP;
+    if (thirdP) {
+      avatar.position.set(player.x, 0, player.z); avatar.rotation.y = player.yaw;
+      const sw = reduceMotion || veh !== 'walk' ? 0 : Math.sin(player.dist * 3.2) * Math.min(1, Math.abs(player.v) / 1.2) * 0.5;
+      if (av.legs) { av.legs[0].rotation.x = sw; av.legs[1].rotation.x = -sw; }
+      // 뒤쪽 위 카메라: 뒤에 건물이 있으면 그 앞까지 당김
+      const [B, H] = VEH[veh].cam; let want = B;
+      for (let t = 0.6; t <= B; t += 0.4) { const q = [player.x - fx * t, player.z - fz * t]; let hit = false; for (const b of nearBuildings(q, 1)) if (inPoly(q, b.pts)) { hit = true; break; } if (hit) { want = Math.max(1.6, t - 0.7); break; } }
+      camBoom = camBoom ? camBoom + (want - camBoom) * (want < camBoom ? 1 : k) : want;
+      const ch = H + 0.6 - player.pitch * 3 * (camBoom / B);
+      camera.position.set(player.x - fx * camBoom, Math.max(1.2, ch * Math.min(1, camBoom / B) + 0.6 * (1 - Math.min(1, camBoom / B))), player.z - fz * camBoom);
+      look.set(player.x + fx * 4, 1.3 + player.pitch * 6, player.z + fz * 4); camera.lookAt(look);
+      roll = 0;
+    } else {
+      const eye = VEH[veh].eye + (!reduceMotion && Math.abs(player.v) > 0.1 && veh === 'walk' ? Math.sin(player.dist * 4) * 0.03 : 0);
+      camera.position.set(player.x, eye, player.z);
+      look.set(player.x + fx * Math.cos(player.pitch), eye + Math.sin(player.pitch), player.z + fz * Math.cos(player.pitch)); camera.lookAt(look);
+      roll += ((reduceMotion ? 0 : turn * Math.min(1, Math.abs(player.v) / 3) * 0.05) - roll) * k; // 돌 때 살짝 기울기
+      camera.rotateZ(roll);
+    }
     placeSun(camera.position, 90);
   }
   updateViewModel(dt, turn);
