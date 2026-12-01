@@ -1123,8 +1123,9 @@ renderer.domElement.addEventListener('pointerdown', e => { $('intro').hidden = t
 addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id || appMode !== 'explore') return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  player.yaw -= dx * 0.005;
-  player.pitch = Math.max(-0.7, Math.min(0.6, player.pitch - dy * 0.004));
+  const sg = e.pointerType === 'touch' ? -1 : 1; // 손가락은 화면을 잡아 끄는 느낌으로 (마우스와 반대)
+  player.yaw -= sg * dx * 0.005;
+  player.pitch = Math.max(-0.7, Math.min(0.6, player.pitch - sg * dy * 0.004));
   drag.x = e.clientX; drag.y = e.clientY;
 });
 addEventListener('pointerup', e => {
