@@ -370,11 +370,96 @@ function nearestNode(p) {
   }
   return best;
 }
-function dijkstra(src, maxD = Infinity) {
+// 간선 격자: 위치에서 가장 가까운 '길 위의 점'을 찾기 위함 (가장 가까운 교차점으로 잡으면 뒤로 갔다 오는 경로가 생김)
+const eA = [], eB = [], eGrid = new Map();
+for (let u = 0; u < GN; u++) for (let k = 0; k < G.adj[u].length; k += 2) {
+  const v = G.adj[u][k]; if (v < u) continue;
+  const e = eA.length; eA.push(u); eB.push(v);
+  const L = G.adj[u][k + 1], n = Math.max(1, Math.ceil(L / (CELL / 2))), seen = new Set();
+  for (let i = 0; i <= n; i++) {
+    const x = G.x[u] + (G.x[v] - G.x[u]) * i / n, z = G.z[u] + (G.z[v] - G.z[u]) * i / n;
+    const ck = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)); if (seen.has(ck)) continue; seen.add(ck);
+    if (!eGrid.has(ck)) eGrid.set(ck, []); eGrid.get(ck).push(e);
+  }
+}
+// 막다른 길 끝이 다른 길 바로 옆(8m 이내)에서 끊겨 있으면 이어 줌: OSM에서 점을 공유하지 않아 길이 따로 노는 곳이 있음
+{
+  const near = (p, skip) => { let best = null; const i0 = Math.floor(p[0] / CELL), j0 = Math.floor(p[1] / CELL);
+    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const e of eGrid.get(cellKey(i, j)) || []) {
+      const a = eA[e], b = eB[e]; if (skip(a) || skip(b)) continue;
+      const ax = G.x[a], az = G.z[a], dx = G.x[b] - ax, dz = G.z[b] - az, l2 = dx * dx + dz * dz;
+      const t = l2 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2)) : 0, q = [ax + t * dx, az + t * dz], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d < 8 && (!best || d < best.d)) best = { a, b, q, d };
+    } return best; };
+  const link = (u, v, l) => { G.adj[u].push(v, l); G.adj[v].push(u, l); };
+  for (let u = 0; u < GN; u++) {
+    if (G.adj[u].length !== 2) continue; // 막다른 끝(이웃 1개)만
+    const p = [G.x[u], G.z[u]], nb = G.adj[u][0], n = near(p, v => v === u || v === nb);
+    if (!n) continue;
+    link(u, n.a, n.d + Math.hypot(n.q[0] - G.x[n.a], n.q[1] - G.z[n.a]));
+    link(u, n.b, n.d + Math.hypot(n.q[0] - G.x[n.b], n.q[1] - G.z[n.b]));
+  }
+}
+// 가장 큰 도로망에 속한 노드만 경로의 시작·끝으로 씀 (따로 떨어진 짧은 길에 붙으면 경로가 안 나옴)
+const gComp = new Int32Array(GN).fill(-1); let mainComp = -1;
+{ let c = 0, bestN = 0; for (let u = 0; u < GN; u++) { if (gComp[u] >= 0 || !G.adj[u].length) continue; const st = [u]; let n = 0; gComp[u] = c;
+  while (st.length) { const v = st.pop(); n++; for (let k = 0; k < G.adj[v].length; k += 2) { const w = G.adj[v][k]; if (gComp[w] < 0) { gComp[w] = c; st.push(w); } } }
+  if (n > bestN) { bestN = n; mainComp = c; } c++; } }
+// 위치 주변의 길 위 점 후보들: 가장 가까운 길 + 그보다 조금(extra m) 먼 길까지
+function roadCands(p, extra = 10) {
+  let all = [];
+  for (let r = 1; r <= 4 && !all.length; r *= 2) {
+    const i0 = Math.floor(p[0] / CELL), j0 = Math.floor(p[1] / CELL), seen = new Set();
+    for (let i = i0 - r; i <= i0 + r; i++) for (let j = j0 - r; j <= j0 + r; j++) for (const e of eGrid.get(cellKey(i, j)) || []) {
+      if (seen.has(e)) continue; seen.add(e);
+      if (gComp[eA[e]] !== mainComp) continue;
+      const a = eA[e], b = eB[e], ax = G.x[a], az = G.z[a], dx = G.x[b] - ax, dz = G.z[b] - az, l2 = dx * dx + dz * dz, L = Math.sqrt(l2);
+      const t = l2 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2)) : 0;
+      const q = [ax + t * dx, az + t * dz];
+      all.push({ e, a, b, q, d: Math.hypot(p[0] - q[0], p[1] - q[1]), da: L * t, db: L * (1 - t) });
+    }
+  }
+  if (!all.length) return all;
+  const dmin = Math.min(...all.map(c => c.d));
+  // 가장 가까운 길 말고는 건물을 뚫지 않고 바로 나갈 수 있는 길만
+  return all.filter(c => c.d <= dmin + 0.01 || (c.d <= dmin + extra && clearLine(p, c.q)));
+}
+function clearLine(p, q) {
+  const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  for (let t = 1; t < L - 0.5; t += 1) { const x = [p[0] + (q[0] - p[0]) * t / L, p[1] + (q[1] - p[1]) * t / L]; for (const b of nearBuildings(x, 1)) if (inPoly(x, b.pts)) return false; }
+  return true;
+}
+function snapToRoad(p) { const c = roadCands(p, 0); return c.length ? c.reduce((x, y) => (y.d < x.d ? y : x)) : null; }
+// 출발점에서 목적지까지 길을 따라가는 경로: 양 끝을 주변 길 위의 점에 붙이고 (가장 가까운 교차점에 붙이면 뒤로 갔다 오는 경로가 생김)
+// 길까지 걸어 나가는 거리까지 합쳐 가장 짧은 조합을 고름
+function planRoute(from, to) {
+  const S = roadCands(from), T = roadCands(to);
+  if (!S.length || !T.length) return null;
+  const seeds = []; S.forEach(c => { seeds.push([c.a, c.d + c.da], [c.b, c.d + c.db]); });
+  const { dist, prev } = dijkstra(seeds);
+  let best = { len: Infinity };
+  for (const t of T) for (const [n, along] of [[t.a, t.da], [t.b, t.db]]) {
+    const L = dist[n] + along + t.d; if (L < best.len) best = { len: L, end: n, t };
+  }
+  for (const sC of S) for (const t of T) if (sC.e === t.e) { // 같은 길 위: 곧장
+    const L = sC.d + Math.hypot(sC.q[0] - t.q[0], sC.q[1] - t.q[1]) + t.d; if (L < best.len) best = { len: L, direct: sC, t };
+  }
+  if (!Number.isFinite(best.len)) return null;
+  let pts;
+  if (best.direct) pts = [from, best.direct.q, best.t.q, to];
+  else {
+    const nodes = []; let root = best.end; for (let v = best.end; v >= 0; v = prev[v]) { nodes.unshift([G.x[v], G.z[v]]); root = v; }
+    const sC = S.find(c => (c.a === root && Math.abs(c.d + c.da - dist[root]) < 1e-6) || (c.b === root && Math.abs(c.d + c.db - dist[root]) < 1e-6)) || S[0];
+    pts = [from, sC.q, ...nodes, best.t.q, to];
+  }
+  pts = pts.filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 0.05);
+  return { pts, len: pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0) };
+}
+function dijkstra(src, maxD = Infinity) { // src: 노드 하나 또는 [[노드, 시작 거리], ...]
   const dist = new Float64Array(GN).fill(Infinity), prev = new Int32Array(GN).fill(-1), heap = [];
   const push = (d, v) => { heap.push([d, v]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-  dist[src] = 0; push(0, src);
+  for (const [n, d0] of Array.isArray(src) ? src : [[src, 0]]) if (d0 < dist[n]) { dist[n] = d0; push(d0, n); }
   while (heap.length) {
     const [d, u] = pop(); if (d > dist[u]) continue; if (d > maxD) break;
     const a = G.adj[u];
@@ -693,7 +778,14 @@ function update() { updateColors(); updateStats(); refreshLabels(true); refreshS
 await stage('이름표 붙이는 중…');
 // ---------- 라벨 (DOM). 위치는 transform만 바꾸고, 겹침은 실제 크기로 판정 ----------
 const labelBox = $('labels'), pool = [];
-for (let i = 0; i < 28; i++) { const d = document.createElement('div'); d.className = 'lbl'; d.style.display = 'none'; labelBox.appendChild(d); pool.push(d); }
+for (let i = 0; i < 28; i++) { const d = document.createElement('div'); d.className = 'lbl tap'; d.style.display = 'none'; labelBox.appendChild(d); pool.push(d); d.onclick = () => openShopLabel(d); }
+// 떠 있는 가게 이름표를 누르면 그 자리의 역사 (시뮬레이션에서는 길 안내 카드에 펼쳐서)
+function openShopLabel(d) {
+  const b = d._b, top = d._top; if (!b) return;
+  $('intro').hidden = true;
+  if (appMode === 'survival') return showPlace(b);
+  routeTo(entranceOf(top), `${star(top)}${top.name} <small>(${catName(top.cat)})</small>`, b, true);
+}
 const fixedLabels = [], areaLabels = []; // areaLabels: 높이 볼 때만 보이는 동네 이름
 function addFixedLabel(html, x, y, z, cls) {
   const d = document.createElement('div'); d.className = cls; d.innerHTML = html; labelBox.appendChild(d);
@@ -736,6 +828,7 @@ function refreshLabels(force) {
       const html = !detail ? name : fp ? `${name}<small>${catName(s.top.cat)}${up}</small>`
         : `${name}<small>${s.top.keeper ? '10년 지킴이 · ' : ''}${catName(s.top.cat)}${up} · ${tenure(s.top, t)} · 이 자리 ${past}번째</small>`;
       if (d._html !== html) { d.innerHTML = html; d._html = html; d._w = 0; }
+      d._b = s.b; d._top = s.top;
       const col = catCol(s.top.cat);
       d.style.background = col.getStyle(); d.classList.toggle('dark', luminance(col) > 0.6);
     });
@@ -1163,14 +1256,10 @@ function clearRoute() {
   if (route) { scene.remove(route.group); route.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); route = null; }
   routePath = null; $('routeBox').hidden = true; if (!overview) $('btnTop').textContent = '🗺 한눈에 보기'; document.body.classList.remove('route-open'); if (destLabel) destLabel.d.dataset.hide = '1';
 }
-function routeTo(target, name, place) {
-  const s = nearestNode([player.x, player.z]), g = nearestNode(target);
-  if (s < 0 || g < 0) return;
-  const { dist, prev } = dijkstra(s);
-  if (!Number.isFinite(dist[g])) return;
-  const nodes = []; for (let v = g; v >= 0; v = prev[v]) nodes.unshift([G.x[v], G.z[v]]);
-  const pts = [[player.x, player.z], ...nodes, [target[0], target[1]]];
-  const len = pts.reduce((a, p, i) => i ? a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0);
+function routeTo(target, name, place, openHist) {
+  const plan = planRoute([player.x, player.z], [target[0], target[1]]);
+  if (!plan) return;
+  const { pts, len } = plan;
   if (route) clearRoute();
   const group = new THREE.Group();
   const b = new Builder(); b.ribbon(pts, 0.7, 0.32, C(ROUTE_COL));
@@ -1194,7 +1283,7 @@ function routeTo(target, name, place) {
   destLabel.d.innerHTML = name.replace(/<small>.*<\/small>/, ''); destLabel.v.set(target[0], 4.6, target[1]); delete destLabel.d.dataset.hide;
   $('routeInfo').innerHTML = `<div class="rname">${name}</div><div class="rdist">지금 위치에서 길을 따라 <b>${Math.round(len)} m</b></div>
     <div class="rt">${Object.keys(VEH).map(k => `<div class="${k === veh ? 'cur' : ''}">${VEH[k].icon} ${VEH[k].name}<b>${fmtMin(len / ms(k))}</b></div>`).join('')}</div>` +
-    (place && place.shops.length ? `<details class="rhist"><summary>📜 이 자리의 역사 <small>거쳐 간 가게 ${place.shops.length}곳</small></summary><div class="rhistList">${placeHtml(place, null)}</div></details>` : '');
+    (place && place.shops.length ? `<details class="rhist"${openHist ? ' open' : ''}><summary>📜 이 자리의 역사 <small>거쳐 간 가게 ${place.shops.length}곳</small></summary><div class="rhistList">${placeHtml(place, null)}</div></details>` : '');
   $('routeBox').hidden = false; document.body.classList.add('route-open');
 }
 function routeRemain() { // 경로에서 지금 위치와 가장 가까운 점부터 끝까지
@@ -1229,8 +1318,8 @@ function drawRings() {
   if (ringMesh) { scene.remove(ringMesh); ringMesh.geometry.dispose(); ringMesh = null; }
   $('ringLegend').hidden = !rings;
   if (!rings) return;
-  const s = nearestNode([player.x, player.z]); if (s < 0) return;
-  const v = ms(veh), T = RING.map(([m]) => m * 60 * v), { dist } = dijkstra(s, T[2] + 1);
+  const sp = snapToRoad([player.x, player.z]); if (!sp) return;
+  const v = ms(veh), T = RING.map(([m]) => m * 60 * v), { dist } = dijkstra([[sp.a, sp.da + sp.d], [sp.b, sp.db + sp.d]], T[2] + 1);
   const cols = RING.map(([, c]) => C(c)), b = new Builder();
   for (let u = 0; u < GN; u++) {
     const a = G.adj[u];
@@ -1639,5 +1728,5 @@ window.__map = { goStart, goBird, setMode, setVeh, routeTo, drawRings, player, S
   showPlace, camera, controls, toggleRings: () => $('btnRings').click(), graphSize: GN, blocked, solids, blockedArea,
   // 창이 숨겨져 requestAnimationFrame이 멈출 때 점검용으로 프레임을 직접 진행
   tick: (n = 1, dt = 1 / 30) => { for (let i = 0; i < n; i++) { if (appMode === 'explore') stepExplore(dt, performance.now()); else { if (fly) { fly.start -= dt * 1000; } controls.update(); } } refreshLabels(true); refreshSigns(true); placeLabels(); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); },
-  keys, facadeFor, entranceOf, namedSegs, roadGap, rayRoad, rayHits };
+  keys, facadeFor, entranceOf, planRoute, snapToRoad, nearestNode, G, dijkstra, gComp, namedSegs, roadGap, rayRoad, rayHits };
 })();

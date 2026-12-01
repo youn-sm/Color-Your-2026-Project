@@ -287,3 +287,7 @@ body.m-survival #infoBtn { bottom: 14px; }
   #keycaps { bottom: 190px; }
   .lm { font-size: 11px; padding: 2px 7px; }
 }
+
+/* 떠 있는 가게 이름표: 눌러서 그 자리의 역사 */
+.lbl.tap { pointer-events: auto; cursor: pointer; }
+.lbl.tap:active { transform-origin: center; filter: brightness(.92); }
