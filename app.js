@@ -721,6 +721,7 @@ function refreshLabels(force) {
       const d = Math.hypot(b.c[0] - ref.x, b.c[1] - ref.z); if (d > R) continue;
       if (appMode === 'survival' && colorMode === 'change' && !(focus ? b.change === focus : b.change) && d > near) continue;
       if (catFocus && top.cat !== catFocus) continue;
+      if (fp) { const e = entranceOf(top); if (!inSight(e[0], e[1], 2)) continue; }
       // 우선순위: 선택한 건물, 10년 지킴이, 그해 변화, 가까운 순
       const pri = (b === placeB ? -1e4 : 0) + (top.keeper ? -500 : 0) + (b.change ? -200 : 0) + d;
       cand.push([pri, b, top, d]);
@@ -1114,7 +1115,7 @@ const joy = { x: 0, y: 0, id: null };
     const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     let x = (e.clientX - cx) / (r.width / 2), y = (e.clientY - cy) / (r.height / 2); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     if (l < 0.95) joyFullSince = 0; else if (!joyFullSince) joyFullSince = performance.now();
-    joy.x = x; joy.y = y; knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+    joy.x = x; joy.y = y; const k = (r.width - knob.offsetWidth) / 2; knob.style.transform = `translate(${x * k}px, ${y * k}px)`;
   };
   el.addEventListener('pointerdown', e => { joy.id = e.pointerId; el.setPointerCapture(e.pointerId); set(e); auto = null; e.stopPropagation(); });
   el.addEventListener('pointermove', e => { if (e.pointerId === joy.id) set(e); });
@@ -1306,15 +1307,31 @@ const landmarks = [];
   if (hanbit) { const c = hanbit.pts.reduce((a, p) => [a[0] + p[0] / hanbit.pts.length, a[1] + p[1] / hanbit.pts.length], [0, 0]); areaDefs.push(['한빛아파트', c[0], c[1], '']); }
   areaDefs.forEach(([h, x, z, cls]) => { const f = addFixedLabel(h, x, cls ? 25 : 35, z, 'area ' + cls); f.d.dataset.hide = '1'; areaLabels.push(f); });
 }
+// 1인칭에서 지금 위치에서 그 지점이 보이는지: 사이에 건물이 끼어 있으면 false (끝 4m는 건물 벽 바로 앞 라벨이라 빼고 검사)
+function inSight(x, z, skipEnd = 4) {
+  const dx = x - player.x, dz = z - player.z, L = Math.hypot(dx, dz);
+  for (let t = 1.5; t < L - skipEnd; t += 1.5) {
+    const p = [player.x + dx * t / L, player.z + dz * t / L];
+    for (const b of nearBuildings(p, 1)) if (!b.apt && inPoly(p, b.pts)) return false;
+  }
+  return true;
+}
 let pinShown = [];
 function refreshPins() {
   pinShown.forEach(p => { p.d.style.display = 'none'; }); pinShown = [];
   const show = appMode === 'explore' && pinsOn;
   const ref = { x: player.x, z: player.z };
-  landmarks.forEach(l => { if (show && (l.y || Math.hypot(l.xz[0] - ref.x, l.xz[1] - ref.z) < 260)) delete l.f.d.dataset.hide; else l.f.d.dataset.hide = '1'; });
+  // 1인칭: 건물에 가려 안 보이는 곳의 이름표는 띄우지 않음 (멀리 있는 정류장 이름이 허공에 떠 보이던 문제)
+  const fp = !topView;
+  landmarks.forEach(l => {
+    const d = Math.hypot(l.xz[0] - ref.x, l.xz[1] - ref.z);
+    const ok = show && (l.y ? !fp || d < 400 : fp ? d < 120 && inSight(l.xz[0], l.xz[1], 6) : d < 260);
+    if (ok) delete l.f.d.dataset.hide; else l.f.d.dataset.hide = '1';
+  });
   if (!show) return;
   pinShown = pinList.filter(p => pinOn.has(p.k)).map(p => [Math.hypot(p.xz[0] - ref.x, p.xz[1] - ref.z), p])
-    .filter(([d]) => d < (topView ? 260 : 160)).sort((a, b) => a[0] - b[0]).slice(0, 24).map(([, p]) => p);
+    .filter(([d]) => d < (topView ? 260 : 90)).sort((a, b) => a[0] - b[0])
+    .filter(([, p]) => !fp || inSight(p.xz[0], p.xz[1], 6)).slice(0, fp ? 12 : 24).map(([, p]) => p);
 }
 
 // 시뮬레이션 UI

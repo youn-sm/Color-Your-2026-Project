@@ -272,3 +272,18 @@ body.m-survival #infoBtn { bottom: 14px; }
 .rhist summary small { font-weight: 400; color: var(--mute); font-size: 12px; margin-left: 4px; }
 .rhistList { max-height: 38vh; overflow: auto; margin-top: 4px; }
 @media (max-width: 760px) { .rhistList { max-height: 26vh; } }
+
+/* 휴대폰 시뮬레이션: 위쪽 패널을 얇은 두 줄로, 조이스틱은 작게 */
+@media (max-width: 760px) {
+  #explore.folded { padding: 7px 8px 8px; top: 60px; border-radius: 14px; }
+  #explore.folded > h2, #explore.folded > h3:first-of-type { display: none !important; }
+  #explore.folded > .fold { top: 6px; right: 4px; min-height: 30px; font-size: 18px; }
+  #explore.folded #vehSeg { margin-right: 34px; }
+  #explore.folded #vehSeg button { flex: 1; font-size: 13px; min-height: 32px; padding: 3px 6px; }
+  #explore.folded > #quickSeg { margin: 6px -8px 0; padding: 0 8px 1px; gap: 5px; }
+  #explore.folded #quickSeg button { font-size: 12px; min-height: 28px; padding: 2px 9px; }
+  #joy { width: 92px; height: 92px; right: 14px; bottom: 84px; }
+  #joyKnob { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+  #keycaps { bottom: 190px; }
+  .lm { font-size: 11px; padding: 2px 7px; }
+}
