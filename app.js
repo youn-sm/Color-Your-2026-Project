@@ -785,16 +785,20 @@ function showPlace(b) {
   if (!b.shops.length) { $('tabPlace').disabled = true; setTab('stats'); return; }
   const t = SNAP_T[snapIdx];
   const title = b.now && (b.now.g.top || b.now.u.top);
-  $('placeList').innerHTML = `<h2 style="margin-bottom:6px">${title ? star(title) + title.name : '빈 자리'}</h2><p class="small" style="margin:0 0 6px">이 자리를 거쳐 간 가게 ${b.shops.length}곳</p>` + b.shops.map(s => {
+  $('placeList').innerHTML = `<h2 style="margin-bottom:6px">${title ? star(title) + title.name : '빈 자리'}</h2><p class="small" style="margin:0 0 6px">이 자리를 거쳐 간 가게 ${b.shops.length}곳</p>` + placeHtml(b, t);
+  $('tabPlace').disabled = false; setTab('place');
+  refreshLabels(true);
+}
+// 그 자리를 거쳐 간 가게 목록 (t가 있으면 그 시점 영업 중 표시)
+function placeHtml(b, t) {
+  return b.shops.map(s => {
     const period = `${s.openBefore ? '기록 이전' : s.open.slice(0, 7).replace('-', '.')} ~ ${s.close ? s.close.slice(0, 7).replace('-', '.') : '영업 중'}`;
     const yrs = s.close && !s.openBefore ? ` (약 ${Math.max(1, Math.round((s.closeT - s.openT) / YEAR_MS))}년)` : '';
-    const now = activeAt(s, t) ? ' · <b>이 시점 영업 중</b>' : '';
+    const now = t != null && activeAt(s, t) ? ' · <b>이 시점 영업 중</b>' : '';
     const fl = s.floor ? ` · ${/층/.test(s.floor) ? s.floor : s.floor + '층'}` : '';
     return `<div class="hist"><s style="background:${catCol(s.cat).getStyle()}"></s><div>${star(s)}${s.name}<small>${s.keeper ? '<b>10년 지킴이</b> · ' : ''}${s.sub && s.sub !== '기타' ? s.sub : catName(s.cat)}${fl} · ${period}${yrs}${now}</small></div></div>`;
   }).join('') + '<p class="small">기간은 같은 영업 허가 기준이에요. 상호·주인은 중간에 바뀌었을 수 있어요.</p>' +
     (b.generated ? '<p class="small">건물 모양은 지도에 외곽선이 없어 도로를 따라 추정한 것이에요.</p>' : '');
-  $('tabPlace').disabled = false; setTab('place');
-  refreshLabels(true);
 }
 
 // ---------- 카메라: 10년 변화 ----------
@@ -1145,7 +1149,7 @@ function pick(cx, cy) {
     const b = buildingAtTri(hit.faceIndex);
     if (b.apt) return routeTo([hit.point.x, hit.point.z], '한빛아파트 (단지 안은 들어갈 수 없어요)');
     const top = b.now && (b.now.g.top || b.now.u.top);
-    return routeTo(top ? entranceOf(top) : b.c, top ? `${star(top)}${top.name} <small>(${catName(top.cat)})</small>` : (b.name || '이 건물'));
+    return routeTo(top ? entranceOf(top) : b.c, top ? `${star(top)}${top.name} <small>(${catName(top.cat)})</small>` : (b.name || '이 건물'), b);
   }
   const g = ray.intersectObject(ground)[0];
   if (g) routeTo([g.point.x, g.point.z], '이 지점');
@@ -1158,7 +1162,7 @@ function clearRoute() {
   if (route) { scene.remove(route.group); route.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); route = null; }
   routePath = null; $('routeBox').hidden = true; if (!overview) $('btnTop').textContent = '🗺 한눈에 보기'; document.body.classList.remove('route-open'); if (destLabel) destLabel.d.dataset.hide = '1';
 }
-function routeTo(target, name) {
+function routeTo(target, name, place) {
   const s = nearestNode([player.x, player.z]), g = nearestNode(target);
   if (s < 0 || g < 0) return;
   const { dist, prev } = dijkstra(s);
@@ -1188,7 +1192,8 @@ function routeTo(target, name) {
   if (!destLabel) destLabel = addFixedLabel('', 0, 0, 0, 'dest');
   destLabel.d.innerHTML = name.replace(/<small>.*<\/small>/, ''); destLabel.v.set(target[0], 4.6, target[1]); delete destLabel.d.dataset.hide;
   $('routeInfo').innerHTML = `<div class="rname">${name}</div><div class="rdist">지금 위치에서 길을 따라 <b>${Math.round(len)} m</b></div>
-    <div class="rt">${Object.keys(VEH).map(k => `<div class="${k === veh ? 'cur' : ''}">${VEH[k].icon} ${VEH[k].name}<b>${fmtMin(len / ms(k))}</b></div>`).join('')}</div>`;
+    <div class="rt">${Object.keys(VEH).map(k => `<div class="${k === veh ? 'cur' : ''}">${VEH[k].icon} ${VEH[k].name}<b>${fmtMin(len / ms(k))}</b></div>`).join('')}</div>` +
+    (place && place.shops.length ? `<details class="rhist"><summary>📜 이 자리의 역사 <small>거쳐 간 가게 ${place.shops.length}곳</small></summary><div class="rhistList">${placeHtml(place, null)}</div></details>` : '');
   $('routeBox').hidden = false; document.body.classList.add('route-open');
 }
 function routeRemain() { // 경로에서 지금 위치와 가장 가까운 점부터 끝까지

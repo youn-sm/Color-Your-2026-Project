@@ -262,3 +262,13 @@ body.m-survival #infoBtn { bottom: 14px; }
   #hud .sub > div:last-child { display: none; }
   .area { font-size: 18px; } .area.main { font-size: 24px; }
 }
+
+/* 시뮬레이션 경로 카드 안의 '이 자리의 역사' */
+.rhist { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.rhist summary { cursor: pointer; font-weight: 700; font-size: 14px; list-style: none; padding: 4px 0; }
+.rhist summary::-webkit-details-marker { display: none; }
+.rhist summary::after { content: ' ▾'; color: var(--mute); }
+.rhist[open] summary::after { content: ' ▴'; }
+.rhist summary small { font-weight: 400; color: var(--mute); font-size: 12px; margin-left: 4px; }
+.rhistList { max-height: 38vh; overflow: auto; margin-top: 4px; }
+@media (max-width: 760px) { .rhistList { max-height: 26vh; } }
